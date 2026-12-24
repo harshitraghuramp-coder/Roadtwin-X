@@ -1,0 +1,6 @@
+{
+  "name": "RoadTwin-X",
+  "description": "Autonomous Causal Multi-Agent Digital Twin for Intelligent Rural Highway Speed Governance. From Road Safety Analysis to Autonomous Safety Discovery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

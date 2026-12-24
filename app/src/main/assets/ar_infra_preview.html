@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>RoadTwin-X AR/3D Preview</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0A1424; font-family: sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    #hud {
+      position: absolute; top: 8px; left: 8px;
+      background: rgba(10, 20, 36, 0.72); color: #e2e8f0;
+      padding: 4px 8px; border-radius: 6px; font-size: 10px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">Drag to orbit • Scroll/pinch to zoom • Browser/WebView 3D Fallback</div>
+  <canvas id="c"></canvas>
+  <script>
+    (function () {
+      var canvas = document.getElementById('c');
+      var ctx = canvas.getContext('2d');
+      var state = {
+        afterMode: true,
+        showGateway: true,
+        showSpeedFeedback: true,
+        showCrossing: true,
+        showLighting: true,
+        showBusShelter: false,
+        showRumbleStrips: true,
+        lightingCondition: 'DAY',
+        cameraPreset: 'DRIVER'
+      };
+      var yaw = 0.0;
+      var pitch = 0.24;
+      var zoom = 1.0;
+      var dragging = false, lastX = 0, lastY = 0;
+
+      function resize() {
+        canvas.width = window.innerWidth * (window.devicePixelRatio || 1);
+        canvas.height = window.innerHeight * (window.devicePixelRatio || 1);
+        ctx.setTransform(window.devicePixelRatio || 1, 0, 0, window.devicePixelRatio || 1, 0, 0);
+        draw();
+      }
+      window.addEventListener('resize', resize);
+
+      canvas.addEventListener('pointerdown', function (e) { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+      window.addEventListener('pointerup', function () { dragging = false; });
+      window.addEventListener('pointermove', function (e) {
+        if (!dragging) return;
+        yaw += (e.clientX - lastX) * 0.008;
+        pitch = Math.max(0.06, Math.min(0.85, pitch + (e.clientY - lastY) * 0.005));
+        lastX = e.clientX; lastY = e.clientY;
+        draw();
+      });
+      canvas.addEventListener('wheel', function (e) {
+        zoom = Math.max(0.65, Math.min(1.65, zoom - e.deltaY * 0.001));
+        draw();
+      }, { passive: true });
+
+      function project(x, y, z) {
+        var w = window.innerWidth, h = window.innerHeight;
+        // Simple rotated perspective projection
+        var cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+        var rx = x * cosY - (z - 16) * sinY;
+        var rz = x * sinY + (z - 16) * cosY + 16;
+        var py = y - 1.2 - pitch * 8.5 + (rz - 16) * (pitch * 0.14);
+        var depth = Math.max(1.2, rz + 3.0);
+        var scale = (360 * zoom) / depth;
+        return { x: w / 2 + rx * scale, y: h * 0.62 - py * scale, s: scale, d: depth };
+      }
+
+      function poly3D(pts, fill, stroke, lw) {
+        var ps = pts.map(function (p) { return project(p[0], p[1], p[2]); });
+        ctx.beginPath();
+        ctx.moveTo(ps[0].x, ps[0].y);
+        for (var i = 1; i < ps.length; i++) ctx.lineTo(ps[i].x, ps[i].y);
+        ctx.closePath();
+        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1; ctx.stroke(); }
+      }
+
+      function box3D(cx, cy, cz, bw, bh, bd, front, side, top) {
+        var x1 = cx - bw / 2, x2 = cx + bw / 2, y1 = cy, y2 = cy + bh, z1 = cz - bd / 2, z2 = cz + bd / 2;
+        poly3D([[x1, y1, z1], [x2, y1, z1], [x2, y2, z1], [x1, y2, z1]], front);
+        poly3D([[x2, y1, z1], [x2, y1, z2], [x2, y2, z2], [x2, y2, z1]], side);
+        poly3D([[x1, y2, z1], [x2, y2, z1], [x2, y2, z2], [x1, y2, z2]], top);
+      }
+
+      function draw() {
+        var w = window.innerWidth, h = window.innerHeight;
+        // Sky gradient based on lighting mode
+        var grad = ctx.createLinearGradient(0, 0, 0, h * 0.65);
+        if (state.lightingCondition === 'DUSK') {
+          grad.addColorStop(0, '#0f172a'); grad.addColorStop(0.65, '#3b2c4e'); grad.addColorStop(1, '#c26b4a');
+        } else if (state.lightingCondition === 'FOG') {
+          grad.addColorStop(0, '#475569'); grad.addColorStop(1, '#94a3b8');
+        } else {
+          grad.addColorStop(0, '#1d4ed8'); grad.addColorStop(1, '#7dd3fc');
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+
+        // Rural ground plane
+        var groundCol = state.lightingCondition === 'DUSK' ? '#1e293b' : (state.lightingCondition === 'FOG' ? '#64748b' : '#3b5e3c');
+        poly3D([[-45, 0, 0], [45, 0, 0], [45, 0, 62], [-45, 0, 62]], groundCol);
+
+        // Paved road shoulders & carriageway
+        poly3D([[-7.2, 0.01, 0], [7.2, 0.01, 0], [7.2, 0.01, 60], [-7.2, 0.01, 60]], '#64748b');
+        poly3D([[-5.4, 0.02, 0], [5.4, 0.02, 0], [5.4, 0.02, 60], [-5.4, 0.02, 60]], '#1f2937');
+
+        // Dashed center markings
+        for (var z = 2; z < 56; z += 4.5) {
+          poly3D([[-0.12, 0.03, z], [0.12, 0.03, z], [0.12, 0.03, z + 2.2], [-0.12, 0.03, z + 2.2]], '#f8fafc');
+        }
+
+        // Village backdrop buildings (context)
+        box3D(-11.5, 0, 26, 4.5, 3.2, 6, '#94a3b8', '#64748b', '#cbd5e1');
+        box3D(11.5, 0, 30, 4.8, 3.5, 6.5, '#a8a29e', '#78716c', '#d6d3d1');
+
+        // Proposed "AFTER" interventions
+        if (state.afterMode) {
+          if (state.showRumbleStrips) {
+            for (var rz = 7; rz <= 13; rz += 2.0) {
+              poly3D([[-5.2, 0.035, rz], [5.2, 0.035, rz], [5.2, 0.035, rz + 0.45], [-5.2, 0.035, rz + 0.45]], '#facc15');
+            }
+          }
+          if (state.showCrossing) {
+            // Raised zebra crossing platform
+            poly3D([[-5.4, 0.04, 18], [5.4, 0.04, 18], [5.4, 0.04, 21.5], [-5.4, 0.04, 21.5]], '#334155');
+            for (var x = -4.6; x <= 4.6; x += 1.35) {
+              poly3D([[x - 0.32, 0.05, 18.4], [x + 0.32, 0.05, 18.4], [x + 0.32, 0.05, 21.1], [x - 0.32, 0.05, 21.1]], '#f8fafc');
+            }
+          }
+          if (state.showGateway) {
+            // Village gateway arch
+            box3D(-6.2, 0, 24, 0.85, 5.2, 0.85, '#dc2626', '#991b1b', '#f8fafc');
+            box3D(6.2, 0, 24, 0.85, 5.2, 0.85, '#dc2626', '#991b1b', '#f8fafc');
+            box3D(0, 4.7, 24, 13.4, 0.95, 0.85, '#0ea5e9', '#0369a1', '#38bdf8');
+            var gp = project(0, 5.15, 23.5);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold ' + Math.max(8, Math.min(14, gp.s * 0.45)) + 'px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('VILLAGE ZONE • 50 km/h', gp.x, gp.y);
+          }
+          if (state.showSpeedFeedback) {
+            // Solar radar speed feedback pole + LED panel
+            box3D(6.6, 0, 14, 0.24, 3.3, 0.24, '#cbd5e1', '#64748b', '#94a3b8');
+            box3D(6.6, 2.7, 13.8, 1.8, 1.4, 0.25, '#0f172a', '#1e293b', '#334155');
+            var sp = project(6.6, 3.4, 13.6);
+            ctx.fillStyle = '#22d3ee';
+            ctx.font = 'bold ' + Math.max(8, Math.min(14, sp.s * 0.48)) + 'px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('50', sp.x, sp.y);
+          }
+          if (state.showBusShelter) {
+            // Recessed rural bus shelter
+            box3D(-8.0, 0, 19.5, 2.2, 2.8, 5.2, '#0284c7', '#0369a1', '#38bdf8');
+          }
+          if (state.showLighting) {
+            [11, 20, 30, 40].forEach(function (lz) {
+              var sideX = lz % 20 === 0 ? -6.8 : 6.8;
+              box3D(sideX, 0, lz, 0.18, 5.4, 0.18, '#cbd5e1', '#94a3b8', '#e2e8f0');
+              var lp = project(sideX, 5.45, lz);
+              if (state.lightingCondition !== 'DAY') {
+                var rg = ctx.createRadialGradient(lp.x, lp.y, 2, lp.x, lp.y, lp.s * 2.8);
+                rg.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
+                rg.addColorStop(1, 'rgba(254, 240, 138, 0.0)');
+                ctx.fillStyle = rg;
+                ctx.beginPath(); ctx.arc(lp.x, lp.y, lp.s * 2.8, 0, Math.PI * 2); ctx.fill();
+              } else {
+                ctx.fillStyle = '#fef08a';
+                ctx.beginPath(); ctx.arc(lp.x, lp.y, Math.max(2.5, lp.s * 0.18), 0, Math.PI * 2); ctx.fill();
+              }
+            });
+          }
+        }
+
+        // Fog overlay veil
+        if (state.lightingCondition === 'FOG') {
+          ctx.fillStyle = 'rgba(203, 213, 225, 0.28)';
+          ctx.fillRect(0, 0, w, h);
+        }
+
+        // Mode label bottom-left
+        ctx.fillStyle = 'rgba(10, 20, 36, 0.80)';
+        ctx.fillRect(8, h - 30, 215, 22);
+        ctx.fillStyle = state.afterMode ? '#10b981' : '#f97316';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(
+          (state.afterMode ? 'PROPOSED AFTER' : 'BASELINE BEFORE') + ' • ' + state.lightingCondition,
+          14, h - 15
+        );
+      }
+
+      window.rtxApplyArConfig = function (jsonStr) {
+        try {
+          var cfg = JSON.parse(jsonStr);
+          Object.assign(state, cfg);
+          if (cfg.cameraPreset === 'OVERHEAD') { yaw = 0.0; pitch = 0.72; zoom = 0.9; }
+          else if (cfg.cameraPreset === 'SIDE') { yaw = 0.65; pitch = 0.22; zoom = 0.95; }
+          else if (cfg.cameraPreset === 'GATE') { yaw = -0.18; pitch = 0.16; zoom = 1.25; }
+          else { yaw = 0.0; pitch = 0.24; zoom = 1.0; }
+          draw();
+        } catch (e) {}
+      };
+
+      window.rtxCaptureSnapshot = function () {
+        try {
+          return canvas.toDataURL('image/png');
+        } catch (e) { return ''; }
+      };
+
+      resize();
+    })();
+  </script>
+</body>
+</html>

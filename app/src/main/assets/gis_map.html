@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>RoadTwin-X MapLibre Geospatial Engine</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" crossorigin="anonymous" />
+  <style>
+    html, body, #map {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #080F1C;
+      font-family: system-ui, -apple-system, Roboto, sans-serif;
+      overflow: hidden;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .maplibregl-ctrl-attrib {
+      font-size: 9px !important;
+      background: rgba(8, 15, 28, 0.78) !important;
+      color: #94A3B8 !important;
+      border-radius: 4px !important;
+      padding: 1px 5px !important;
+      max-width: 68vw;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .maplibregl-ctrl-attrib a { color: #22D3EE !important; text-decoration: none; }
+    .maplibregl-ctrl-bottom-right { bottom: 2px; right: 4px; }
+    .maplibregl-popup-content {
+      background: #111D2E;
+      color: #F1F5F9;
+      border: 1px solid #263449;
+      border-radius: 10px;
+      font-size: 12px;
+      line-height: 1.4;
+      padding: 9px 11px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+    }
+    .maplibregl-popup-tip { border-top-color: #111D2E !important; border-bottom-color: #111D2E !important; }
+    .maplibregl-popup-close-button { color: #94A3B8; font-size: 16px; right: 4px; top: 2px; }
+    .badge {
+      display: inline-block;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+      margin-right: 4px;
+      letter-spacing: 0.3px;
+    }
+    .pin-ep {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      color: #080F1C;
+      font-weight: 800;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid #F1F5F9;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+    }
+    .gps-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #3B82F6;
+      border: 2.5px solid #FFFFFF;
+      box-shadow: 0 0 0 5px rgba(59, 130, 246, 0.35), 0 0 12px rgba(34, 211, 238, 0.65);
+    }
+    #offline-banner {
+      display: none;
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: #111D2E;
+      color: #F1F5F9;
+      border: 1px solid #22D3EE;
+      border-radius: 12px;
+      padding: 16px 20px;
+      text-align: center;
+      z-index: 9999;
+      max-width: 82%;
+      font-size: 13px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="offline-banner">
+    <strong>MapLibre GL Engine Unavailable</strong><br />
+    Connect to the internet to stream OpenStreetMap, Esri Imagery, and AWS Terrarium 3D tiles. Corridor risk analytics remain active.
+  </div>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin="anonymous"></script>
+  <script>
+    (function () {
+      if (typeof maplibregl === 'undefined') {
+        document.getElementById('offline-banner').style.display = 'block';
+        if (window.AndroidBridge && window.AndroidBridge.onMapReady) {
+          window.AndroidBridge.onMapReady();
+        }
+        return;
+      }
+
+      var EMPTY_FC = { type: 'FeatureCollection', features: [] };
+
+      var baseStyle = {
+        version: 8,
+        name: 'RoadTwin-X Multi-Mode Style',
+        sources: {
+          'src-osm': {
+            type: 'raster',
+            tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            maxzoom: 19,
+            attribution: '© OpenStreetMap contributors (ODbL)'
+          },
+          'src-esri': {
+            type: 'raster',
+            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{x}/{y}'],
+            tileSize: 256,
+            maxzoom: 19,
+            attribution: 'Imagery © Esri, Maxar, Earthstar Geographics'
+          },
+          'src-labels': {
+            type: 'raster',
+            tiles: ['https://basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            maxzoom: 19,
+            attribution: 'Labels © CARTO / OpenStreetMap'
+          },
+          'src-topo': {
+            type: 'raster',
+            tiles: ['https://a.tile.opentopomap.org/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            maxzoom: 17,
+            attribution: '© OpenStreetMap, SRTM | © OpenTopoMap (CC-BY-SA)'
+          },
+          'src-dark': {
+            type: 'raster',
+            tiles: ['https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            maxzoom: 19,
+            attribution: '© OpenStreetMap contributors | © CARTO Dark Matter'
+          },
+          'src-light': {
+            type: 'raster',
+            tiles: ['https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            maxzoom: 19,
+            attribution: '© OpenStreetMap contributors | © CARTO Positron'
+          },
+          'terrarium-dem': {
+            type: 'raster-dem',
+            tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            maxzoom: 15,
+            encoding: 'terrarium',
+            attribution: 'Elevation © AWS Terrarium'
+          }
+        },
+        layers: [
+          { id: 'bg-navy', type: 'background', paint: { 'background-color': '#080F1C' } },
+          { id: 'lyr-street', type: 'raster', source: 'src-osm', layout: { visibility: 'none' } },
+          { id: 'lyr-satellite', type: 'raster', source: 'src-esri', layout: { visibility: 'none' } },
+          { id: 'lyr-terrain', type: 'raster', source: 'src-topo', layout: { visibility: 'none' } },
+          { id: 'lyr-dark', type: 'raster', source: 'src-dark', layout: { visibility: 'visible' } },
+          { id: 'lyr-light', type: 'raster', source: 'src-light', layout: { visibility: 'none' } },
+          { id: 'lyr-labels', type: 'raster', source: 'src-labels', layout: { visibility: 'none' } }
+        ]
+      };
+
+      var map = new maplibregl.Map({
+        container: 'map',
+        style: baseStyle,
+        center: [78.21, 16.96],
+        zoom: 9.5,
+        pitch: 0,
+        bearing: 0,
+        maxPitch: 70,
+        attributionControl: true
+      });
+
+      var overlayState = {
+        RISK_SEGMENTS: true,
+        HISTORICAL_HOTSPOTS: true,
+        SIMULATED_NEAR_MISS: false,
+        SCHOOLS: true,
+        HOSPITALS: true,
+        VILLAGES: true,
+        ANIMAL_CROSSINGS: true,
+        DEFICIENCIES: true,
+        CITIZEN_REPORTS: true,
+        WEATHER: true,
+        REST_FACILITIES: true,
+        INTERVENTIONS: true,
+        COMPLETED_IMPROVEMENTS: true
+      };
+
+      var currentMode = 'dark';
+      var is3DEnabled = false;
+      var currentCorridor = null;
+      var extraMarkers = [];
+      var selectedSegId = null;
+      var startMarker = null;
+      var endMarker = null;
+      var gpsMarker = null;
+      var measureMode = false;
+      var measurePts = [];
+
+      function esc(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function sevColor(sev) {
+        if (sev === 'CRITICAL') return '#EF4444';
+        if (sev === 'HIGH') return '#F97316';
+        if (sev === 'MODERATE') return '#FBBF24';
+        return '#34D399';
+      }
+
+      function kindStyle(kind) {
+        switch (kind) {
+          case 'SCHOOL': return { color: '#FBBF24', short: 'S', tag: 'OSM REAL', overlay: 'SCHOOLS' };
+          case 'HOSPITAL': return { color: '#EF4444', short: 'H', tag: 'OSM REAL', overlay: 'HOSPITALS' };
+          case 'VILLAGE': return { color: '#A78BFA', short: 'V', tag: 'OSM REAL', overlay: 'VILLAGES' };
+          case 'REST_STOP': return { color: '#38BDF8', short: 'R', tag: 'OSM REAL', overlay: 'REST_FACILITIES' };
+          case 'CROSSING': return { color: '#22D3EE', short: 'X', tag: 'OSM REAL', overlay: 'RISK_SEGMENTS' };
+          case 'BUS_STOP': return { color: '#3B82F6', short: 'B', tag: 'OSM REAL', overlay: 'VILLAGES' };
+          case 'BRIDGE': return { color: '#CBD5E1', short: 'Br', tag: 'OSM REAL', overlay: 'DEFICIENCIES' };
+          case 'JUNCTION': return { color: '#F97316', short: 'J', tag: 'OSM REAL', overlay: 'DEFICIENCIES' };
+          case 'CURVE': return { color: '#FB923C', short: 'C', tag: 'DERIVED', overlay: 'RISK_SEGMENTS' };
+          case 'HISTORICAL': return { color: '#A78BFA', short: '★', tag: 'HIST DATA', overlay: 'HISTORICAL_HOTSPOTS' };
+          case 'CITIZEN': return { color: '#F472B6', short: '!', tag: 'CITIZEN', overlay: 'CITIZEN_REPORTS' };
+          case 'ANIMAL': return { color: '#F59E0B', short: 'W', tag: 'CITIZEN', overlay: 'ANIMAL_CROSSINGS' };
+          case 'NEAR_MISS': return { color: '#FB7185', short: 'NM', tag: 'SIMULATED', overlay: 'SIMULATED_NEAR_MISS' };
+          case 'DEFICIENCY': return { color: '#EF4444', short: 'D', tag: 'EST RISK', overlay: 'DEFICIENCIES' };
+          case 'INTERVENTION': return { color: '#22D3EE', short: 'P', tag: 'EST RISK', overlay: 'INTERVENTIONS' };
+          case 'COMPLETED': return { color: '#34D399', short: '✓', tag: 'VERIFIED', overlay: 'COMPLETED_IMPROVEMENTS' };
+          default: return { color: '#94A3B8', short: '•', tag: 'OSM REAL', overlay: 'VILLAGES' };
+        }
+      }
+
+      function haversineKm(a, b) {
+        var R = 6371;
+        var dLat = (b[1] - a[1]) * Math.PI / 180;
+        var dLon = (b[0] - a[0]) * Math.PI / 180;
+        var s1 = Math.sin(dLat / 2);
+        var s2 = Math.sin(dLon / 2);
+        var h = s1 * s1 + Math.cos(a[1] * Math.PI / 180) * Math.cos(b[1] * Math.PI / 180) * s2 * s2;
+        return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+      }
+
+      function circlePolygon(lon, lat, radiusMeters, steps) {
+        var pts = [];
+        var earthR = 6378137;
+        for (var i = 0; i <= (steps || 40); i++) {
+          var ang = (i / (steps || 40)) * Math.PI * 2;
+          var dx = radiusMeters * Math.cos(ang);
+          var dy = radiusMeters * Math.sin(ang);
+          var dLat = (dy / earthR) * (180 / Math.PI);
+          var dLon = (dx / (earthR * Math.cos(lat * Math.PI / 180))) * (180 / Math.PI);
+          pts.push([lon + dLon, lat + dLat]);
+        }
+        return {
+          type: 'Feature',
+          geometry: { type: 'Polygon', coordinates: [pts] },
+          properties: {}
+        };
+      }
+
+      function applyTerrainState() {
+        var want3d = is3DEnabled || currentMode === 'terrain3d';
+        if (want3d) {
+          try {
+            map.setTerrain({ source: 'terrarium-dem', exaggeration: 1.55 });
+          } catch (e) {}
+          if (map.getPitch() < 35) map.easeTo({ pitch: 52, duration: 450 });
+        } else {
+          try { map.setTerrain(null); } catch (e) {}
+          if (map.getPitch() > 5) map.easeTo({ pitch: 0, duration: 350 });
+        }
+      }
+
+      function applyBaseLayer(mode) {
+        currentMode = mode || 'dark';
+        var showStreet = currentMode === 'street';
+        var showSat = currentMode === 'satellite' || currentMode === 'hybrid' || currentMode === 'terrain3d';
+        var showTopo = currentMode === 'terrain';
+        var showDark = currentMode === 'dark' || currentMode === 'risk';
+        var showLight = currentMode === 'light';
+        var showLabels = currentMode === 'hybrid' || currentMode === 'terrain3d';
+
+        map.setLayoutProperty('lyr-street', 'visibility', showStreet ? 'visible' : 'none');
+        map.setLayoutProperty('lyr-satellite', 'visibility', showSat ? 'visible' : 'none');
+        map.setLayoutProperty('lyr-terrain', 'visibility', showTopo ? 'visible' : 'none');
+        map.setLayoutProperty('lyr-dark', 'visibility', showDark ? 'visible' : 'none');
+        map.setLayoutProperty('lyr-light', 'visibility', showLight ? 'visible' : 'none');
+        map.setLayoutProperty('lyr-labels', 'visibility', showLabels ? 'visible' : 'none');
+
+        if (currentMode === 'risk') {
+          map.setPaintProperty('lyr-dark', 'raster-opacity', 0.42);
+        } else {
+          map.setPaintProperty('lyr-dark', 'raster-opacity', 1.0);
+        }
+        applyTerrainState();
+      }
+
+      function setupOverlaySources() {
+        map.addSource('alt-routes', { type: 'geojson', data: EMPTY_FC });
+        map.addSource('corridor-line', { type: 'geojson', data: EMPTY_FC });
+        map.addSource('risk-segments', { type: 'geojson', data: EMPTY_FC });
+        map.addSource('markers', {
+          type: 'geojson',
+          data: EMPTY_FC,
+          cluster: true,
+          clusterMaxZoom: 13,
+          clusterRadius: 42
+        });
+        map.addSource('gps-acc', { type: 'geojson', data: EMPTY_FC });
+        map.addSource('measure-line', { type: 'geojson', data: EMPTY_FC });
+        map.addSource('measure-pts', { type: 'geojson', data: EMPTY_FC });
+
+        // Alternative routes (selectable dashed lines)
+        map.addLayer({
+          id: 'alt-routes-layer',
+          type: 'line',
+          source: 'alt-routes',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: {
+            'line-color': '#64748B',
+            'line-width': 4,
+            'line-dasharray': [2, 2],
+            'line-opacity': 0.85
+          }
+        });
+
+        // Base active corridor glow
+        map.addLayer({
+          id: 'corridor-glow',
+          type: 'line',
+          source: 'corridor-line',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: {
+            'line-color': '#22D3EE',
+            'line-width': 11,
+            'line-opacity': 0.24
+          }
+        });
+        map.addLayer({
+          id: 'corridor-base',
+          type: 'line',
+          source: 'corridor-line',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: {
+            'line-color': '#0EA5E9',
+            'line-width': 4,
+            'line-opacity': 0.85
+          }
+        });
+
+        // Selected segment highlight glow
+        map.addLayer({
+          id: 'risk-segments-selected',
+          type: 'line',
+          source: 'risk-segments',
+          filter: ['==', ['get', 'id'], ''],
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: {
+            'line-color': '#22D3EE',
+            'line-width': 14,
+            'line-opacity': 0.65
+          }
+        });
+
+        // Risk-colored segments
+        map.addLayer({
+          id: 'risk-segments-layer',
+          type: 'line',
+          source: 'risk-segments',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: {
+            'line-color': ['get', 'color'],
+            'line-width': ['case', ['==', ['get', 'selected'], 1], 8, 6],
+            'line-opacity': 0.95
+          }
+        });
+
+        // Clustered safety markers
+        map.addLayer({
+          id: 'clusters',
+          type: 'circle',
+          source: 'markers',
+          filter: ['has', 'point_count'],
+          paint: {
+            'circle-color': ['step', ['get', 'point_count'], '#0E7490', 8, '#1D4ED8', 20, '#7C3AED'],
+            'circle-radius': ['step', ['get', 'point_count'], 15, 8, 19, 20, 23],
+            'circle-stroke-width': 2,
+            'circle-stroke-color': '#22D3EE',
+            'circle-opacity': 0.92
+          }
+        });
+        map.addLayer({
+          id: 'cluster-count',
+          type: 'symbol',
+          source: 'markers',
+          filter: ['has', 'point_count'],
+          layout: {
+            'text-field': '{point_count_abbreviated}',
+            'text-size': 11,
+            'text-allow-overlap': true
+          },
+          paint: { 'text-color': '#F1F5F9' }
+        });
+        map.addLayer({
+          id: 'unclustered-point',
+          type: 'circle',
+          source: 'markers',
+          filter: ['!', ['has', 'point_count']],
+          paint: {
+            'circle-color': ['get', 'color'],
+            'circle-radius': 8.5,
+            'circle-stroke-width': 1.8,
+            'circle-stroke-color': '#080F1C'
+          }
+        });
+        map.addLayer({
+          id: 'unclustered-label',
+          type: 'symbol',
+          source: 'markers',
+          filter: ['!', ['has', 'point_count']],
+          layout: {
+            'text-field': ['get', 'short'],
+            'text-size': 9,
+            'text-allow-overlap': true
+          },
+          paint: { 'text-color': '#080F1C' }
+        });
+
+        // GPS accuracy halo
+        map.addLayer({
+          id: 'gps-acc-fill',
+          type: 'fill',
+          source: 'gps-acc',
+          paint: { 'fill-color': '#3B82F6', 'fill-opacity': 0.16 }
+        });
+        map.addLayer({
+          id: 'gps-acc-line',
+          type: 'line',
+          source: 'gps-acc',
+          paint: { 'line-color': '#22D3EE', 'line-width': 1.5, 'line-opacity': 0.65 }
+        });
+
+        // Distance measure overlay
+        map.addLayer({
+          id: 'measure-line-layer',
+          type: 'line',
+          source: 'measure-line',
+          paint: { 'line-color': '#22D3EE', 'line-width': 3, 'line-dasharray': [2, 1.5] }
+        });
+        map.addLayer({
+          id: 'measure-pts-layer',
+          type: 'circle',
+          source: 'measure-pts',
+          paint: {
+            'circle-radius': 5,
+            'circle-color': '#22D3EE',
+            'circle-stroke-width': 1.5,
+            'circle-stroke-color': '#080F1C'
+          }
+        });
+
+        // Click handlers
+        map.on('click', 'clusters', function (e) {
+          if (measureMode) return;
+          var feat = map.queryRenderedFeatures(e.point, { layers: ['clusters'] })[0];
+          if (!feat) return;
+          var clusterId = feat.properties.cluster_id;
+          map.getSource('markers').getClusterExpansionZoom(clusterId, function (err, zoom) {
+            if (!err) map.easeTo({ center: feat.geometry.coordinates, zoom: Math.min(zoom + 0.5, 17) });
+          });
+        });
+
+        map.on('click', 'unclustered-point', function (e) {
+          if (measureMode) return;
+          var feat = e.features && e.features[0];
+          if (!feat) return;
+          var p = feat.properties;
+          var html = '<span class="badge" style="background:' + esc(p.color) + ';color:#080F1C;">' + esc(p.tag) + '</span>' +
+            '<strong>' + esc(p.name) + '</strong><br/>' +
+            '<span style="color:#94A3B8">' + esc(p.detail) + '</span>';
+          new maplibregl.Popup({ offset: 12 }).setLngLat(feat.geometry.coordinates).setHTML(html).addTo(map);
+        });
+
+        map.on('click', 'risk-segments-layer', function (e) {
+          if (measureMode) return;
+          var feat = e.features && e.features[0];
+          if (!feat) return;
+          var segId = feat.properties.id;
+          selectSegmentInternal(segId);
+          if (window.AndroidBridge && window.AndroidBridge.onSegmentClicked) {
+            window.AndroidBridge.onSegmentClicked(segId);
+          }
+        });
+
+        map.on('click', 'alt-routes-layer', function (e) {
+          if (measureMode) return;
+          var feat = e.features && e.features[0];
+          if (!feat) return;
+          var idx = feat.properties.routeIndex;
+          if (window.AndroidBridge && window.AndroidBridge.onAlternativeRouteClicked) {
+            window.AndroidBridge.onAlternativeRouteClicked(Number(idx));
+          }
+        });
+
+        map.on('click', function (e) {
+          if (!measureMode) return;
+          measurePts.push([e.lngLat.lng, e.lngLat.lat]);
+          rebuildMeasureOverlay();
+        });
+
+        // Long-press on touch or contextmenu for setting Start/End pins
+        var pressTimer = null;
+        var pressMoved = false;
+        map.on('touchstart', function (e) {
+          if (measureMode || (e.originalEvent && e.originalEvent.touches && e.originalEvent.touches.length > 1)) return;
+          pressMoved = false;
+          var ll = e.lngLat;
+          pressTimer = setTimeout(function () {
+            if (!pressMoved && window.AndroidBridge && window.AndroidBridge.onMapLongPress) {
+              window.AndroidBridge.onMapLongPress(ll.lat, ll.lng);
+            }
+          }, 580);
+        });
+        map.on('touchmove', function () { pressMoved = true; if (pressTimer) clearTimeout(pressTimer); });
+        map.on('touchend', function () { if (pressTimer) clearTimeout(pressTimer); });
+        map.on('contextmenu', function (e) {
+          if (window.AndroidBridge && window.AndroidBridge.onMapLongPress) {
+            window.AndroidBridge.onMapLongPress(e.lngLat.lat, e.lngLat.lng);
+          }
+        });
+
+        map.on('moveend', function () {
+          if (window.AndroidBridge && window.AndroidBridge.onCameraChanged) {
+            var c = map.getCenter();
+            window.AndroidBridge.onCameraChanged(c.lat, c.lng, map.getZoom(), map.getBearing(), map.getPitch());
+          }
+        });
+      }
+
+      function rebuildMeasureOverlay() {
+        var totalKm = 0;
+        for (var i = 1; i < measurePts.length; i++) {
+          totalKm += haversineKm(measurePts[i - 1], measurePts[i]);
+        }
+        var lineSrc = map.getSource('measure-line');
+        var ptsSrc = map.getSource('measure-pts');
+        if (ptsSrc) {
+          ptsSrc.setData({
+            type: 'FeatureCollection',
+            features: measurePts.map(function (c, i) {
+              return { type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: { idx: i } };
+            })
+          });
+        }
+        if (lineSrc) {
+          lineSrc.setData(measurePts.length >= 2 ? {
+            type: 'FeatureCollection',
+            features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: measurePts }, properties: {} }]
+          } : EMPTY_FC);
+        }
+        if (window.AndroidBridge && window.AndroidBridge.onMeasureUpdated) {
+          window.AndroidBridge.onMeasureUpdated(totalKm);
+        }
+      }
+
+      function selectSegmentInternal(segId) {
+        selectedSegId = segId;
+        if (map.getLayer('risk-segments-selected')) {
+          map.setFilter('risk-segments-selected', ['==', ['get', 'id'], segId || '']);
+        }
+      }
+
+      function rebuildLayersData() {
+        if (!map.getSource('markers')) return;
+        var segVis = !!overlayState.RISK_SEGMENTS;
+        if (map.getLayer('risk-segments-layer')) {
+          map.setLayoutProperty('risk-segments-layer', 'visibility', segVis ? 'visible' : 'none');
+        }
+        if (map.getLayer('risk-segments-selected')) {
+          map.setLayoutProperty('risk-segments-selected', 'visibility', segVis ? 'visible' : 'none');
+        }
+
+        var pts = [];
+        if (currentCorridor) {
+          (currentCorridor.infra || []).forEach(function (f) {
+            var st = kindStyle(f.kind);
+            if (!overlayState[st.overlay]) return;
+            pts.push({
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [f.lon, f.lat] },
+              properties: {
+                name: f.name,
+                detail: f.tagsSummary || f.kind,
+                color: st.color,
+                short: st.short,
+                tag: st.tag
+              }
+            });
+          });
+
+          (currentCorridor.hotspots || []).forEach(function (h) {
+            if (!overlayState.HISTORICAL_HOTSPOTS) return;
+            var st = kindStyle('HISTORICAL');
+            pts.push({
+              type: 'Feature',
+              geometry: { type: 'Point', coordinates: [h.lon, h.lat] },
+              properties: {
+                name: h.label,
+                detail: (h.contextSummary || '') + ' — ' + (h.sourceCitation || ''),
+                color: st.color,
+                short: st.short,
+                tag: st.tag
+              }
+            });
+          });
+
+          (currentCorridor.segments || []).forEach(function (s) {
+            if (overlayState.DEFICIENCIES && s.defCount > 0) {
+              var sd = kindStyle('DEFICIENCY');
+              pts.push({
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [s.centerLon, s.centerLat] },
+                properties: {
+                  name: 'Infra Concern: ' + s.roadName,
+                  detail: s.defText || 'Verify signage and geometry',
+                  color: sd.color,
+                  short: sd.short,
+                  tag: sd.tag
+                }
+              });
+            }
+            if (overlayState.INTERVENTIONS && s.recText) {
+              var si = kindStyle('INTERVENTION');
+              pts.push({
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [s.centerLon + 0.0012, s.centerLat - 0.0009] },
+                properties: {
+                  name: 'Proposed Safety Fix (' + s.roadName + ')',
+                  detail: s.recText,
+                  color: si.color,
+                  short: si.short,
+                  tag: si.tag
+                }
+              });
+            }
+            if (overlayState.SIMULATED_NEAR_MISS && s.relativeRiskScore >= 52) {
+              var sn = kindStyle('NEAR_MISS');
+              pts.push({
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [s.centerLon - 0.0011, s.centerLat + 0.0010] },
+                properties: {
+                  name: 'Simulated Near-Miss Zone (' + s.roadName + ')',
+                  detail: 'Synthetic surrogate conflict indicator (NOT a real crash). Score ' + Math.round(s.speedRiskIndex) + '/100',
+                  color: sn.color,
+                  short: sn.short,
+                  tag: sn.tag
+                }
+              });
+            }
+          });
+        }
+
+        (extraMarkers || []).forEach(function (m) {
+          var st = kindStyle(m.kind);
+          if (!overlayState[st.overlay]) return;
+          pts.push({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [m.lon, m.lat] },
+            properties: {
+              name: m.name,
+              detail: m.detail || m.kind,
+              color: st.color,
+              short: st.short,
+              tag: m.tag || st.tag
+            }
+          });
+        });
+
+        map.getSource('markers').setData({ type: 'FeatureCollection', features: pts });
+      }
+
+      function renderCorridor(jsonStr, shouldFit) {
+        var data = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+        currentCorridor = data;
+        if (!map.getSource('corridor-line')) return;
+
+        // Alternative routes
+        var altFeatures = (data.alternatives || []).map(function (alt) {
+          return {
+            type: 'Feature',
+            geometry: {
+              type: 'LineString',
+              coordinates: (alt.coords || []).map(function (p) { return [p.lon, p.lat]; })
+            },
+            properties: { routeIndex: alt.index, label: alt.label }
+          };
+        });
+        map.getSource('alt-routes').setData({ type: 'FeatureCollection', features: altFeatures });
+
+        // Primary corridor line
+        var polyCoords = (data.polyline || []).map(function (p) { return [p.lon, p.lat]; });
+        map.getSource('corridor-line').setData(polyCoords.length >= 2 ? {
+          type: 'FeatureCollection',
+          features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: polyCoords }, properties: {} }]
+        } : EMPTY_FC);
+
+        // Risk-colored segments
+        var segFeatures = (data.segments || []).map(function (s) {
+          return {
+            type: 'Feature',
+            geometry: {
+              type: 'LineString',
+              coordinates: (s.coords || []).map(function (p) { return [p.lon, p.lat]; })
+            },
+            properties: {
+              id: s.id,
+              color: sevColor(s.severity),
+              selected: s.id === selectedSegId ? 1 : 0
+            }
+          };
+        });
+        map.getSource('risk-segments').setData({ type: 'FeatureCollection', features: segFeatures });
+
+        // Start / End endpoint markers
+        if (startMarker) startMarker.remove();
+        if (endMarker) endMarker.remove();
+        if (data.start) {
+          var elA = document.createElement('div');
+          elA.className = 'pin-ep';
+          elA.style.background = '#34D399';
+          elA.textContent = 'A';
+          startMarker = new maplibregl.Marker({ element: elA })
+            .setLngLat([data.start.lon, data.start.lat])
+            .setPopup(new maplibregl.Popup({ offset: 12 }).setHTML('<strong>START (A)</strong><br/>' + esc(data.startName)))
+            .addTo(map);
+        }
+        if (data.end) {
+          var elB = document.createElement('div');
+          elB.className = 'pin-ep';
+          elB.style.background = '#EF4444';
+          elB.style.color = '#F1F5F9';
+          elB.textContent = 'B';
+          endMarker = new maplibregl.Marker({ element: elB })
+            .setLngLat([data.end.lon, data.end.lat])
+            .setPopup(new maplibregl.Popup({ offset: 12 }).setHTML('<strong>END (B)</strong><br/>' + esc(data.endName)))
+            .addTo(map);
+        }
+
+        rebuildLayersData();
+        if (shouldFit && polyCoords.length >= 2) {
+          fitCorridor();
+        }
+      }
+
+      function fitCorridor() {
+        if (!currentCorridor || !currentCorridor.polyline || currentCorridor.polyline.length < 2) return;
+        var bounds = new maplibregl.LngLatBounds();
+        currentCorridor.polyline.forEach(function (p) { bounds.extend([p.lon, p.lat]); });
+        map.fitBounds(bounds, { padding: { top: 76, right: 56, bottom: 88, left: 28 }, duration: 550 });
+      }
+
+      // Public API for Kotlin WebView bridge
+      window.rtxSetBaseLayer = function (mode) { if (map.isStyleLoaded()) applyBaseLayer(mode); else currentMode = mode; };
+      window.rtxSetOverlays = function (jsonStr) {
+        try { overlayState = JSON.parse(jsonStr); rebuildLayersData(); } catch (e) {}
+      };
+      window.rtxRenderCorridor = function (jsonStr, shouldFit) { renderCorridor(jsonStr, shouldFit); };
+      window.rtxSetExtraMarkers = function (jsonStr) {
+        try { extraMarkers = JSON.parse(jsonStr) || []; rebuildLayersData(); } catch (e) {}
+      };
+      window.rtxSelectSegment = function (segId) { selectSegmentInternal(segId); };
+      window.rtxSetUserLocation = function (lat, lon, accMeters, follow) {
+        if (!gpsMarker) {
+          var el = document.createElement('div');
+          el.className = 'gps-dot';
+          gpsMarker = new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(map);
+        } else {
+          gpsMarker.setLngLat([lon, lat]);
+        }
+        if (map.getSource('gps-acc')) {
+          map.getSource('gps-acc').setData(circlePolygon(lon, lat, Math.max(accMeters || 25, 12), 40));
+        }
+        if (follow) {
+          map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 14), duration: 450 });
+        }
+      };
+      window.rtxClearUserLocation = function () {
+        if (gpsMarker) { gpsMarker.remove(); gpsMarker = null; }
+        if (map.getSource('gps-acc')) map.getSource('gps-acc').setData(EMPTY_FC);
+      };
+      window.rtxFitCorridor = fitCorridor;
+      window.rtxZoomIn = function () { map.zoomIn({ duration: 250 }); };
+      window.rtxZoomOut = function () { map.zoomOut({ duration: 250 }); };
+      window.rtxResetNorth = function () { map.easeTo({ bearing: 0, pitch: is3DEnabled || currentMode === 'terrain3d' ? 52 : 0, duration: 350 }); };
+      window.rtxToggle3D = function (enabled) { is3DEnabled = !!enabled; applyTerrainState(); };
+      window.rtxSetMeasureMode = function (enabled) {
+        measureMode = !!enabled;
+        map.getCanvas().style.cursor = measureMode ? 'crosshair' : '';
+        if (!measureMode && measurePts.length === 0) rebuildMeasureOverlay();
+      };
+      window.rtxClearMeasure = function () { measurePts = []; rebuildMeasureOverlay(); };
+      window.rtxInvalidateSize = function () { setTimeout(function () { map.resize(); }, 80); };
+
+      map.on('load', function () {
+        setupOverlaySources();
+        applyBaseLayer(currentMode);
+        if (window.AndroidBridge && window.AndroidBridge.onMapReady) {
+          window.AndroidBridge.onMapReady();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

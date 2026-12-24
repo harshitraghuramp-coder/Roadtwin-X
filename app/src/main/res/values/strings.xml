@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">RoadTwin-X</string>
+    <string name="app_tagline">Autonomous Causal Multi-Agent Digital Twin for Intelligent Rural Highway Speed Governance</string>
+    <string name="synthetic_badge">SYNTHETIC RURAL HIGHWAY</string>
+    <string name="decision_support_disclaimer">Advisory decision-support tool only. Does not control live vehicles, signals, or highway infrastructure. Posted speed limits differ from context-dependent safety considerations.</string>
+    <string name="action_launch_demo">Launch Interactive Demo</string>
+    <string name="action_open_drawer">Open navigation menu</string>
+    <string name="action_toggle_theme">Toggle dark or light theme</string>
+    <string name="action_run_simulation">Run Simulation</string>
+    <string name="action_pause_simulation">Pause</string>
+    <string name="action_resume_simulation">Resume</string>
+    <string name="action_reset_simulation">Reset</string>
+    <string name="action_export_pdf">Export PDF Report</string>
+    <string name="action_export_csv">Export CSV Data</string>
+    <string name="action_send_message">Send message</string>
+    <string name="action_pick_document">Upload Infrastructure Document</string>
+    <string name="action_import_dataset">Import CSV / JSON Dataset</string>
+</resources>
